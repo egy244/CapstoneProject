@@ -6,12 +6,8 @@ import { showReceiptModal } from './receipt.js';
 import { methodLabel, openModal, setButtonLoading, toast } from './ui.js';
 
 export const PAYMENT_METHODS = [
-    { value: 'tunai', label: 'Tunai', icon: 'banknote' },
-    { value: 'qris', label: 'QRIS', icon: 'qr' },
-    { value: 'debit', label: 'Debit', icon: 'card' },
-    { value: 'kredit', label: 'Kredit', icon: 'card' },
     { value: 'transfer', label: 'Transfer', icon: 'wallet' },
-    { value: 'e-wallet', label: 'E-Wallet', icon: 'wallet' },
+    { value: 'qris', label: 'Scan QRIS', icon: 'qr' },
 ];
 
 export function openPaymentModal(transaksi, { onSuccess = null } = {}) {
@@ -64,7 +60,7 @@ export function openPaymentModal(transaksi, { onSuccess = null } = {}) {
                 <form id="payment-form" class="space-y-4" novalidate>
                     <div>
                         <span class="field-label">Metode pembayaran</span>
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-2 gap-2">
                             ${methodCards}
                         </div>
                     </div>

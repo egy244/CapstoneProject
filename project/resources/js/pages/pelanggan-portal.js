@@ -445,7 +445,7 @@ export function renderCustomerPortal(root, { onExit } = {}) {
 
                     <div>
                         <span class="field-label">Metode pembayaran</span>
-                        <div class="grid grid-cols-3 gap-2">${methodCards}</div>
+                        <div class="grid grid-cols-2 gap-2">${methodCards}</div>
                     </div>
 
                     <div>
