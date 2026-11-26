@@ -2,7 +2,6 @@ import { authApi, session } from './lib/api.js';
 import { confirmModal, pageSkeleton, toast } from './lib/ui.js';
 import { mountShell } from './layout.js';
 import { renderLogin } from './pages/login.js';
-import { renderRegister } from './pages/register.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { renderDashboardKasir } from './pages/dashboard-kasir.js';
 import { renderPos } from './pages/pos.js';
@@ -192,29 +191,11 @@ const showLogin = ({ initialEmail = '', notice = '' } = {}) => {
     }
     renderLogin(appRoot, {
         onSuccess: (user) => startApp(user),
-        onRegister: () => showRegister(),
         onCustomer: () => showCustomerPortal(),
         initialEmail,
         notice,
     });
     document.title = 'Masuk · Titik Temu';
-    hideBoot();
-};
-
-const showRegister = () => {
-    resetViews();
-    currentUser = null;
-    renderRegister(appRoot, {
-        onSuccess: (email) => {
-            showLogin({
-                initialEmail: email,
-                notice: 'Akun berhasil dibuat. Silakan masuk dengan kata sandi Anda.',
-            });
-            toast('Pendaftaran berhasil. Silakan masuk.', 'success', 'Akun dibuat');
-        },
-        onLogin: () => showLogin(),
-    });
-    document.title = 'Daftar · Titik Temu';
     hideBoot();
 };
 

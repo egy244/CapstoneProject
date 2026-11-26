@@ -50,7 +50,7 @@ class CustomerOrderTest extends TestCase
             ->assertJsonPath('data.0.nama_menu', 'Kopi Susu');
     }
 
-    public function test_guest_can_create_order_and_pay_in_full(): void
+    public function test_guest_can_create_order_and_initiate_online_payment(): void
     {
         $kopi = $this->menu('Kopi Susu', 18000);
         $roti = $this->menu('Roti Bakar', 18000);
@@ -103,16 +103,77 @@ class CustomerOrderTest extends TestCase
             'metode_pembayaran' => 'qris',
             'jumlah_bayar' => 54000,
         ])->assertCreated()
-            ->assertJsonPath('data.pembayaran.status_pembayaran', 'lunas')
-            ->assertJsonPath('data.transaksi.status', Transaksi::STATUS_DIBAYAR);
+            ->assertJsonPath('data.pembayaran.status_pembayaran', 'pending')
+            ->assertJsonPath('data.transaksi.status', Transaksi::STATUS_PENDING);
 
         $this->getJson("/api/v1/pelanggan/pesanan/{$kode}")
             ->assertOk()
-            ->assertJsonPath('data.status', Transaksi::STATUS_DIBAYAR)
-            ->assertJsonCount(1, 'data.pembayaran');
+            ->assertJsonPath('data.status', Transaksi::STATUS_PENDING)
+            ->assertJsonPath('data.pembayaran', null);
     }
 
-    public function test_guest_can_pay_in_partial_amounts_and_reuse_customer_by_phone(): void
+    public function test_guest_cannot_pay_with_cash_on_public_endpoint(): void
+    {
+        $menu = $this->menu('Kopi', 15000);
+
+        $order = $this->postJson('/api/v1/pelanggan/pesanan', [
+            'nama_pelanggan' => 'Budi',
+            'no_hp' => '081211112222',
+            'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 1]],
+        ])->assertCreated();
+
+        $kode = $order->json('data.kode_pesanan');
+
+        $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'tunai',
+            'jumlah_bayar' => 15000,
+        ])->assertForbidden();
+
+        $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'transfer',
+            'jumlah_bayar' => 15000,
+        ])->assertForbidden();
+    }
+
+    public function test_guest_online_payment_requires_webhook_verification(): void
+    {
+        $menu = $this->menu('Latte', 25000);
+
+        $order = $this->postJson('/api/v1/pelanggan/pesanan', [
+            'nama_pelanggan' => 'Andi',
+            'no_hp' => '081298765432',
+            'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 2]],
+        ])->assertCreated();
+
+        $kode = $order->json('data.kode_pesanan');
+        $idTransaksi = $order->json('data.id_transaksi');
+
+        $payResponse = $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'qris',
+            'jumlah_bayar' => 50000,
+        ])->assertCreated()
+            ->assertJsonPath('data.pembayaran.status_pembayaran', 'pending');
+
+        $idPembayaran = $payResponse->json('data.pembayaran.id_pembayaran');
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $idTransaksi,
+            'status' => Transaksi::STATUS_PENDING,
+        ]);
+
+        $this->postJson('/api/v1/pembayaran/webhook', [
+            'id_pembayaran' => $idPembayaran,
+            'status' => 'lunas',
+        ])->assertOk()
+            ->assertJsonPath('data.status_pembayaran', 'lunas');
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $idTransaksi,
+            'status' => Transaksi::STATUS_DIBAYAR,
+        ]);
+    }
+
+    public function test_guest_cannot_pay_in_partial_amounts_on_public_endpoint(): void
     {
         $menu = $this->menu('Latte', 25000);
 
@@ -127,9 +188,7 @@ class CustomerOrderTest extends TestCase
         $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
             'metode_pembayaran' => 'tunai',
             'jumlah_bayar' => 20000,
-        ])->assertCreated()
-            ->assertJsonPath('data.pembayaran.status_pembayaran', 'sebagian')
-            ->assertJsonPath('data.transaksi.status', Transaksi::STATUS_PENDING);
+        ])->assertForbidden();
 
         $this->postJson('/api/v1/pelanggan/pesanan', [
             'nama_pelanggan' => 'Andi Wijaya',
@@ -142,12 +201,6 @@ class CustomerOrderTest extends TestCase
             'no_hp' => '081298765432',
             'nama_pelanggan' => 'Andi Wijaya',
         ]);
-
-        $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
-            'metode_pembayaran' => 'qris',
-            'jumlah_bayar' => 30000,
-        ])->assertCreated()
-            ->assertJsonPath('data.transaksi.status', Transaksi::STATUS_DIBAYAR);
     }
 
     public function test_customer_order_validation_and_unknown_code(): void

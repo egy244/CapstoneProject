@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Resources\UserResource;
+use App\Models\Kasir;
 use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -29,14 +31,21 @@ class AuthController extends ApiController
             'password' => ['required', 'string', 'max:72', 'confirmed', Password::defaults()],
         ]);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-            'is_active' => true,
-        ]);
-        $user->role = User::ROLE_KASIR;
-        $user->save();
+        $user = DB::transaction(function () use ($validated) {
+            $kasir = Kasir::create(['nama_kasir' => $validated['name']]);
+
+            $user = User::create([
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+                'is_active' => true,
+                'id_kasir' => $kasir->id_kasir,
+            ]);
+            $user->role = User::ROLE_KASIR;
+            $user->save();
+
+            return $user;
+        });
 
         AuditLogger::log('auth.register', 'user', $user->id);
 

@@ -113,17 +113,6 @@ export const api = {
 };
 
 export const authApi = {
-    async register(name, email, password, passwordConfirmation) {
-        const response = await api.post('auth/register', {
-            name,
-            email,
-            password,
-            password_confirmation: passwordConfirmation,
-        }, { skipAuthRedirect: true });
-
-        return response.data;
-    },
-
     async login(email, password) {
         const response = await api.post('auth/login', { email, password }, { skipAuthRedirect: true });
         session.set(response.data);

@@ -21,7 +21,7 @@ const features = [
     ['users', 'Kelola akses staf dengan mudah', 'Atur akun admin dan kasir sesuai kebutuhan operasional kafe.'],
 ];
 
-export function renderLogin(root, { onSuccess, onRegister = null, onCustomer = null, initialEmail = '', notice = '' }) {
+export function renderLogin(root, { onSuccess, onCustomer = null, initialEmail = '', notice = '' }) {
     root.innerHTML = `
         <div class="grid min-h-screen lg:grid-cols-[1.08fr_1fr]">
             <section class="relative hidden overflow-hidden bg-coffee-950 p-10 text-cream-50 lg:flex lg:flex-col lg:justify-between xl:p-14">
@@ -130,13 +130,6 @@ export function renderLogin(root, { onSuccess, onRegister = null, onCustomer = n
                         </button>
                     </form>
 
-                    <p class="mt-6 text-center text-sm text-coffee-500">
-                        Belum punya akun?
-                        <button type="button" id="go-register" class="font-semibold text-clay-600 transition hover:text-clay-700">
-                            Daftar sekarang
-                        </button>
-                    </p>
-
                     <div class="my-6 flex items-center gap-3">
                         <span class="h-px flex-1 bg-coffee-200"></span>
                         <span class="text-[10px] font-semibold tracking-[0.16em] text-coffee-300 uppercase">atau</span>
@@ -174,7 +167,6 @@ export function renderLogin(root, { onSuccess, onRegister = null, onCustomer = n
     const password = root.querySelector('#password');
     const toggle = root.querySelector('#toggle-password');
 
-    root.querySelector('#go-register')?.addEventListener('click', () => onRegister?.());
     root.querySelector('#go-customer')?.addEventListener('click', () => onCustomer?.());
 
     toggle.addEventListener('click', () => {

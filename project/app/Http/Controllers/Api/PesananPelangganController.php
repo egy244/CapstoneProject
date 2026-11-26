@@ -74,7 +74,7 @@ class PesananPelangganController extends ApiController
     {
         $transaksi = Transaksi::query()
             ->where('kode_pesanan', $kode)
-            ->with(['kasir', 'pelanggan', 'details.menu', 'pembayaran'])
+            ->with(['kasir', 'details.menu'])
             ->firstOrFail();
 
         return new TransaksiResource($transaksi);
@@ -83,6 +83,13 @@ class PesananPelangganController extends ApiController
     public function bayar(StorePembayaranRequest $request, string $kode): JsonResponse
     {
         $data = $request->validated();
+        $metode = $data['metode_pembayaran'];
+
+        if (Pembayaran::isManual($metode)) {
+            return response()->json([
+                'message' => 'Pembayaran tunai/transfer harus dikonfirmasi oleh kasir di kasir.',
+            ], 403);
+        }
 
         [$pembayaran, $transaksi] = DB::transaction(function () use ($kode, $data) {
             $locked = Transaksi::query()
@@ -95,7 +102,7 @@ class PesananPelangganController extends ApiController
             }
 
             $paid = (float) $locked->pembayaran()
-                ->whereIn('status_pembayaran', [Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
+                ->whereIn('status_pembayaran', [Pembayaran::STATUS_PENDING, Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
                 ->sum('jumlah_bayar');
 
             $remaining = round((float) $locked->total - $paid, 2);
@@ -114,18 +121,12 @@ class PesananPelangganController extends ApiController
                 ]);
             }
 
-            $isFull = abs($amount - $remaining) <= 0.001;
-
             $pembayaran = $locked->pembayaran()->create([
                 'metode_pembayaran' => $data['metode_pembayaran'],
                 'jumlah_bayar' => $amount,
-                'status_pembayaran' => $isFull ? Pembayaran::STATUS_LUNAS : Pembayaran::STATUS_SEBAGIAN,
+                'status_pembayaran' => Pembayaran::STATUS_PENDING,
                 'tanggal_pembayaran' => now(),
             ]);
-
-            if ($isFull) {
-                $locked->update(['status' => Transaksi::STATUS_DIBAYAR]);
-            }
 
             return [$pembayaran, $locked];
         });
@@ -133,7 +134,7 @@ class PesananPelangganController extends ApiController
         $pembayaran->load('transaksi');
         $transaksi->load(['kasir', 'pelanggan', 'details.menu', 'pembayaran']);
 
-        AuditLogger::log('pesanan_pelanggan.paid', 'pembayaran', $pembayaran->id_pembayaran, [
+        AuditLogger::log('pesanan_pelanggan.payment_initiated', 'pembayaran', $pembayaran->id_pembayaran, [
             'id_transaksi' => $transaksi->id_transaksi,
             'kode_pesanan' => $transaksi->kode_pesanan,
             'metode' => $pembayaran->metode_pembayaran,
@@ -141,7 +142,7 @@ class PesananPelangganController extends ApiController
         ]);
 
         return response()->json([
-            'message' => 'Pembayaran berhasil dicatat.',
+            'message' => 'Pembayaran sedang menunggu verifikasi dari penyedia pembayaran.',
             'data' => [
                 'pembayaran' => new PembayaranResource($pembayaran),
                 'transaksi' => new TransaksiResource($transaksi),

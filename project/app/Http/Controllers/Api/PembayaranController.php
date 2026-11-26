@@ -21,6 +21,7 @@ class PembayaranController extends ApiController
         $validated = $request->validate([
             'id_transaksi' => ['nullable', 'integer', 'exists:transaksi,id_transaksi'],
             'status_pembayaran' => ['nullable', 'string', Rule::in([
+                Pembayaran::STATUS_PENDING,
                 Pembayaran::STATUS_SEBAGIAN,
                 Pembayaran::STATUS_LUNAS,
                 Pembayaran::STATUS_GAGAL,
@@ -54,9 +55,22 @@ class PembayaranController extends ApiController
 
     public function store(StorePembayaranRequest $request, Transaksi $transaksi): JsonResponse
     {
-        $this->ensureCanAccessTransaksi($request, $transaksi);
-
         $data = $request->validated();
+        $user = $request->user();
+
+        if (Pembayaran::isOnline($data['metode_pembayaran'])) {
+            return response()->json([
+                'message' => 'Pembayaran online harus diverifikasi melalui penyedia pembayaran.',
+            ], 403);
+        }
+
+        if ($user->isAdmin()) {
+            // Admin can confirm any manual payment
+        } elseif (! $user->id_kasir) {
+            abort(403, 'Akun kasir belum terhubung ke data kasir.');
+        } elseif (($transaksi->id_kasir ?? null) !== null && (int) $transaksi->id_kasir !== (int) $user->id_kasir) {
+            abort(403, 'Anda tidak memiliki akses ke transaksi ini.');
+        }
 
         $pembayaran = DB::transaction(function () use ($transaksi, $data) {
             $locked = Transaksi::whereKey($transaksi->id_transaksi)->lockForUpdate()->firstOrFail();
@@ -123,5 +137,63 @@ class PembayaranController extends ApiController
         $pembayaran->load('transaksi');
 
         return new PembayaranResource($pembayaran);
+    }
+
+    public function webhook(Request $request): JsonResponse
+    {
+        $secret = config('services.payment.webhook_secret');
+
+        if ($secret !== null && ! hash_equals($secret, (string) $request->header('X-Payment-Secret', ''))) {
+            abort(403, 'Webhook secret tidak valid.');
+        }
+
+        $validated = $request->validate([
+            'id_pembayaran' => ['required', 'integer', 'exists:pembayaran,id_pembayaran'],
+            'status' => ['required', 'string', Rule::in([
+                Pembayaran::STATUS_LUNAS,
+                Pembayaran::STATUS_SEBAGIAN,
+                Pembayaran::STATUS_GAGAL,
+            ])],
+        ]);
+
+        $result = DB::transaction(function () use ($validated) {
+            $pembayaran = Pembayaran::whereKey($validated['id_pembayaran'])->lockForUpdate()->firstOrFail();
+
+            if (! Pembayaran::isOnline($pembayaran->metode_pembayaran)) {
+                abort(409, 'Webhook hanya untuk pembayaran online.');
+            }
+
+            if ($pembayaran->status_pembayaran !== Pembayaran::STATUS_PENDING) {
+                abort(409, 'Pembayaran sudah diproses.');
+            }
+
+            $pembayaran->update(['status_pembayaran' => $validated['status']]);
+
+            if ($validated['status'] === Pembayaran::STATUS_LUNAS) {
+                $transaksi = Transaksi::whereKey($pembayaran->id_transaksi)->lockForUpdate()->firstOrFail();
+
+                $paid = (float) $transaksi->pembayaran()
+                    ->whereIn('status_pembayaran', [Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
+                    ->sum('jumlah_bayar');
+
+                if (abs($paid - (float) $transaksi->total) <= 0.001) {
+                    $transaksi->update(['status' => Transaksi::STATUS_DIBAYAR]);
+                }
+            }
+
+            return $pembayaran;
+        });
+
+        $result->load('transaksi');
+
+        AuditLogger::log('pembayaran.webhook', 'pembayaran', $result->id_pembayaran, [
+            'status' => $result->status_pembayaran,
+            'id_transaksi' => $result->id_transaksi,
+        ]);
+
+        return response()->json([
+            'message' => 'Webhook diproses.',
+            'data' => new PembayaranResource($result),
+        ]);
     }
 }

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Pembayaran extends Model
 {
+    public const STATUS_PENDING = 'pending';
+
     public const STATUS_SEBAGIAN = 'sebagian';
 
     public const STATUS_LUNAS = 'lunas';
@@ -16,6 +18,20 @@ class Pembayaran extends Model
     public const STATUS_DIKEMBALIKAN = 'dikembalikan';
 
     public const METODE = ['tunai', 'qris', 'debit', 'kredit', 'transfer', 'e-wallet'];
+
+    public const ONLINE_METHODS = ['qris', 'debit', 'kredit', 'e-wallet'];
+
+    public const MANUAL_METHODS = ['tunai', 'transfer'];
+
+    public static function isOnline(string $metode): bool
+    {
+        return in_array($metode, self::ONLINE_METHODS, true);
+    }
+
+    public static function isManual(string $metode): bool
+    {
+        return in_array($metode, self::MANUAL_METHODS, true);
+    }
 
     protected $table = 'pembayaran';
 

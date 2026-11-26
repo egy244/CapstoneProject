@@ -84,7 +84,7 @@ class ApiSmokeTest extends TestCase
         $this->postJson("/api/v1/transaksi/{$idTransaksi}/pembayaran", [
             'metode_pembayaran' => 'qris',
             'jumlah_bayar' => 20000,
-        ], $adminHeaders)->assertCreated();
+        ], $adminHeaders)->assertForbidden();
 
         $this->getJson("/api/v1/transaksi/{$idTransaksi}", $adminHeaders)
             ->assertOk()
@@ -92,7 +92,7 @@ class ApiSmokeTest extends TestCase
 
         $this->postJson("/api/v1/transaksi/{$idTransaksi}/pembayaran", [
             'metode_pembayaran' => 'tunai',
-            'jumlah_bayar' => 16000,
+            'jumlah_bayar' => 36000,
         ], $adminHeaders)->assertCreated();
 
         $this->getJson("/api/v1/transaksi/{$idTransaksi}", $adminHeaders)
