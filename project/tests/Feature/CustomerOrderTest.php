@@ -97,7 +97,12 @@ class CustomerOrderTest extends TestCase
         $this->getJson("/api/v1/pelanggan/pesanan/{$kode}")
             ->assertOk()
             ->assertJsonPath('data.total', '54000.00')
-            ->assertJsonCount(2, 'data.details');
+            ->assertJsonCount(2, 'data.details')
+            ->assertJsonMissingPath('data.pelanggan')
+            ->assertJsonMissingPath('data.pembayaran')
+            ->assertJsonMissingPath('data.id_pelanggan')
+            ->assertJsonMissingPath('data.id_kasir')
+            ->assertJsonMissingPath('data.kasir');
 
         $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
             'metode_pembayaran' => 'qris',
@@ -109,7 +114,9 @@ class CustomerOrderTest extends TestCase
         $this->getJson("/api/v1/pelanggan/pesanan/{$kode}")
             ->assertOk()
             ->assertJsonPath('data.status', Transaksi::STATUS_PENDING)
-            ->assertJsonPath('data.pembayaran', null);
+            ->assertJsonPath('data.pembayaran', null)
+            ->assertJsonMissingPath('data.pembayaran')
+            ->assertJsonMissingPath('data.pelanggan');
     }
 
     public function test_guest_cannot_pay_with_cash_on_public_endpoint(): void

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Pembayaran\StorePembayaranRequest;
 use App\Http\Resources\PembayaranResource;
+use App\Http\Resources\TransaksiPublikResource;
 use App\Http\Resources\TransaksiResource;
 use App\Models\Pelanggan;
 use App\Models\Pembayaran;
@@ -70,14 +71,14 @@ class PesananPelangganController extends ApiController
             ->setStatusCode(201);
     }
 
-    public function show(string $kode): TransaksiResource
+    public function show(string $kode): TransaksiPublikResource
     {
         $transaksi = Transaksi::query()
             ->where('kode_pesanan', $kode)
-            ->with(['kasir', 'details.menu'])
+            ->with(['details.menu'])
             ->firstOrFail();
 
-        return new TransaksiResource($transaksi);
+        return new TransaksiPublikResource($transaksi);
     }
 
     public function bayar(StorePembayaranRequest $request, string $kode): JsonResponse
