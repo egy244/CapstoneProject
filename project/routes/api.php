@@ -18,6 +18,7 @@ Route::prefix('v1')->group(function () {
     Route::prefix('pelanggan')->middleware('throttle:30,1')->group(function () {
         Route::post('pesanan', [PesananPelangganController::class, 'store']);
         Route::get('pesanan/{kode}', [PesananPelangganController::class, 'show']);
+        Route::patch('pesanan/{kode}/batal', [PesananPelangganController::class, 'cancel']);
         Route::post('pesanan/{kode}/pembayaran', [PesananPelangganController::class, 'bayar']);
     });
 

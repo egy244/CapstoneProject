@@ -261,4 +261,112 @@ class CustomerOrderTest extends TestCase
         $payments = $this->getJson('/api/v1/pembayaran')->assertOk();
         $this->assertContains($idTransaksi, collect($payments->json('data'))->pluck('id_transaksi')->all());
     }
+
+    public function test_customer_can_cancel_pending_order(): void
+    {
+        $menu = $this->menu('Kopi', 20000);
+
+        $order = $this->postJson('/api/v1/pelanggan/pesanan', [
+            'nama_pelanggan' => 'Sari',
+            'no_hp' => '081233334444',
+            'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 1]],
+        ])->assertCreated();
+
+        $kode = $order->json('data.kode_pesanan');
+        $idTransaksi = $order->json('data.id_transaksi');
+
+        $this->patchJson("/api/v1/pelanggan/pesanan/{$kode}/batal")
+            ->assertOk()
+            ->assertJsonPath('data.status', Transaksi::STATUS_DIBATALKAN);
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $idTransaksi,
+            'status' => Transaksi::STATUS_DIBATALKAN,
+        ]);
+
+        $this->patchJson("/api/v1/pelanggan/pesanan/{$kode}/batal")->assertStatus(409);
+        $this->patchJson('/api/v1/pelanggan/pesanan/kode-tidak-ada/batal')->assertNotFound();
+
+        $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'qris',
+            'jumlah_bayar' => 20000,
+        ])->assertStatus(409);
+
+        $kasir = $this->kasirAccount();
+        Sanctum::actingAs($kasir);
+
+        $list = $this->getJson('/api/v1/transaksi')->assertOk();
+        $cancelled = collect($list->json('data'))->firstWhere('kode_pesanan', $kode);
+        $this->assertNotNull($cancelled);
+        $this->assertSame(Transaksi::STATUS_DIBATALKAN, $cancelled['status']);
+    }
+
+    public function test_cancelling_order_fails_pending_online_payment(): void
+    {
+        $menu = $this->menu('Latte', 25000);
+
+        $order = $this->postJson('/api/v1/pelanggan/pesanan', [
+            'nama_pelanggan' => 'Dewi',
+            'no_hp' => '081255556666',
+            'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 1]],
+        ])->assertCreated();
+
+        $kode = $order->json('data.kode_pesanan');
+        $idTransaksi = $order->json('data.id_transaksi');
+
+        $payResponse = $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'qris',
+            'jumlah_bayar' => 25000,
+        ])->assertCreated();
+
+        $idPembayaran = $payResponse->json('data.pembayaran.id_pembayaran');
+
+        $this->patchJson("/api/v1/pelanggan/pesanan/{$kode}/batal")->assertOk();
+
+        $this->assertDatabaseHas('pembayaran', [
+            'id_pembayaran' => $idPembayaran,
+            'status_pembayaran' => 'gagal',
+        ]);
+
+        $this->postJson('/api/v1/pembayaran/webhook', [
+            'id_pembayaran' => $idPembayaran,
+            'status' => 'lunas',
+        ])->assertStatus(409);
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $idTransaksi,
+            'status' => Transaksi::STATUS_DIBATALKAN,
+        ]);
+    }
+
+    public function test_customer_cannot_cancel_paid_order(): void
+    {
+        $menu = $this->menu('Mocha', 30000);
+
+        $order = $this->postJson('/api/v1/pelanggan/pesanan', [
+            'nama_pelanggan' => 'Rina',
+            'no_hp' => '081277778888',
+            'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 1]],
+        ])->assertCreated();
+
+        $kode = $order->json('data.kode_pesanan');
+        $idTransaksi = $order->json('data.id_transaksi');
+
+        $payResponse = $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'qris',
+            'jumlah_bayar' => 30000,
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/pembayaran/webhook', [
+            'id_pembayaran' => $payResponse->json('data.pembayaran.id_pembayaran'),
+            'status' => 'lunas',
+        ])->assertOk();
+
+        $this->patchJson("/api/v1/pelanggan/pesanan/{$kode}/batal")->assertStatus(409);
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $idTransaksi,
+            'status' => Transaksi::STATUS_DIBAYAR,
+        ]);
+    }
 }

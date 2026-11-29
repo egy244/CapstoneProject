@@ -299,6 +299,32 @@ export function debounce(fn, delay = 320) {
     };
 }
 
+export function startPolling(callback, { interval = 8000, signal = null } = {}) {
+    const tick = () => {
+        if (document.hidden) return;
+        if (document.querySelector('[data-modal-backdrop]')) return;
+        callback();
+    };
+
+    const timer = setInterval(tick, interval);
+    const onVisible = () => {
+        if (!document.hidden) tick();
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+
+    const stop = () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', onVisible);
+        window.removeEventListener('focus', onVisible);
+    };
+
+    signal?.addEventListener('abort', stop, { once: true });
+
+    return stop;
+}
+
 export function formValues(form) {
     const data = {};
     new FormData(form).forEach((value, key) => {

@@ -2,7 +2,7 @@ import { api, ApiError } from '../lib/api.js';
 import { customerName, detailRow, formError, invoiceNumber, paidAmount, pageHead, panelHead, remainingAmount, searchField } from '../lib/components.js';
 import { escapeHtml, formatDate, formatDateTime, formatTime, rupiah, today } from '../lib/format.js';
 import { icon } from '../lib/icons.js';
-import { bindPager, confirmModal, emptyState, errorState, methodIcon, methodLabel, openModal, pagerHtml, statusBadge, toast } from '../lib/ui.js';
+import { bindPager, confirmModal, emptyState, errorState, methodIcon, methodLabel, openModal, pagerHtml, startPolling, statusBadge, toast } from '../lib/ui.js';
 import { openPaymentModal } from '../lib/payment.js';
 
 const STATUS_TABS = [
@@ -397,6 +397,7 @@ export async function renderTransaksi({ user, page, query, signal, navigate }) {
             if (signal.aborted) return;
 
             state.lastData = response;
+            state.snapshot = JSON.stringify(response);
             state.page = Number(response.meta?.current_page || pageNumber);
 
             page.innerHTML = `
@@ -467,6 +468,29 @@ export async function renderTransaksi({ user, page, query, signal, navigate }) {
 
     await load(1);
     if (signal.aborted) return;
+
+    const refreshSilently = async () => {
+        if (!state.lastData) return;
+
+        try {
+            const response = await api.get('transaksi', {
+                status: state.status,
+                dari: state.dari,
+                sampai: state.sampai,
+                per_page: 15,
+                page: state.page,
+            });
+
+            if (signal.aborted || JSON.stringify(response) === state.snapshot) return;
+
+            state.lastData = response;
+            state.snapshot = JSON.stringify(response);
+            state.page = Number(response.meta?.current_page || state.page);
+            renderContent(response);
+        } catch {}
+    };
+
+    startPolling(refreshSilently, { interval: 5000, signal });
 
     page.addEventListener('click', (event) => {
         const statusButton = event.target.closest('[data-status]');

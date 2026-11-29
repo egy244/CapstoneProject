@@ -167,11 +167,17 @@ class PembayaranController extends ApiController
                 abort(409, 'Pembayaran sudah diproses.');
             }
 
+            $transaksi = Transaksi::whereKey($pembayaran->id_transaksi)->lockForUpdate()->firstOrFail();
+
+            if ($transaksi->status === Transaksi::STATUS_DIBATALKAN) {
+                $pembayaran->update(['status_pembayaran' => Pembayaran::STATUS_GAGAL]);
+
+                return $pembayaran;
+            }
+
             $pembayaran->update(['status_pembayaran' => $validated['status']]);
 
             if ($validated['status'] === Pembayaran::STATUS_LUNAS) {
-                $transaksi = Transaksi::whereKey($pembayaran->id_transaksi)->lockForUpdate()->firstOrFail();
-
                 $paid = (float) $transaksi->pembayaran()
                     ->whereIn('status_pembayaran', [Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
                     ->sum('jumlah_bayar');

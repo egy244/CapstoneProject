@@ -157,4 +157,11 @@ export const customerApi = {
         });
         return response.data;
     },
+
+    async cancel(kode) {
+        const response = await api.patch(`pelanggan/pesanan/${encodeURIComponent(kode)}/batal`, {}, {
+            skipAuthRedirect: true,
+        });
+        return response.data;
+    },
 };

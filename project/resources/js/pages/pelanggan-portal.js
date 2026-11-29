@@ -4,8 +4,9 @@ import { formError, invoiceNumber, paidAmount, remainingAmount } from '../lib/co
 import { escapeHtml, formatDateTime, rupiah } from '../lib/format.js';
 import { icon } from '../lib/icons.js';
 import { PAYMENT_METHODS } from '../lib/payment.js';
+import { describeScanError, startQrisScanner } from '../lib/qris-scanner.js';
 import { showReceiptModal } from '../lib/receipt.js';
-import { emptyState, methodLabel, openModal, setButtonLoading, statusBadge, toast } from '../lib/ui.js';
+import { confirmModal, emptyState, methodLabel, openModal, setButtonLoading, statusBadge, toast } from '../lib/ui.js';
 
 const HISTORY_KEY = 'titiktemu.pesanan';
 const MAX_HISTORY = 8;
@@ -300,9 +301,11 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                             <div class="mt-2 flex items-center justify-between gap-2">
                                 <div>
                                     <p class="text-xs font-semibold text-coffee-800">${rupiah(trx.total)}</p>
-                                    ${remaining > 0.001 && trx.status === 'pending'
-                                        ? `<p class="text-[10px] font-medium text-amber-600">Sisa ${rupiah(remaining)}</p>`
-                                        : '<p class="text-[10px] text-coffee-300">Pembayaran selesai</p>'}
+                                    ${trx.status === 'dibatalkan'
+                                        ? '<p class="text-[10px] font-medium text-rose-500">Pesanan dibatalkan</p>'
+                                        : remaining > 0.001 && trx.status === 'pending'
+                                            ? `<p class="text-[10px] font-medium text-amber-600">Sisa ${rupiah(remaining)}</p>`
+                                            : '<p class="text-[10px] text-coffee-300">Pembayaran selesai</p>'}
                                 </div>
                                 <div class="flex items-center gap-1">
                                     <button type="button" data-order-view="${escapeHtml(trx.kode_pesanan)}" class="btn-secondary btn-sm">Lihat</button>
@@ -327,6 +330,7 @@ export function renderCustomerPortal(root, { onExit } = {}) {
             ['sebagian', 'lunas'].includes(payment.status_pembayaran)
         ));
         const canPay = transaksi.status === 'pending' && remaining > 0.001;
+        const canCancel = transaksi.status === 'pending';
 
         const modal = openModal({
             title: justCreated ? 'Pesanan berhasil dibuat' : 'Detail pesanan',
@@ -400,6 +404,7 @@ export function renderCustomerPortal(root, { onExit } = {}) {
             `,
             footer: `
                 <button type="button" data-modal-close class="btn-secondary">Tutup</button>
+                ${canCancel ? `<button type="button" data-order-cancel class="btn-ghost text-rose-600 hover:bg-rose-50">${icon('x', 'size-4')} Batalkan</button>` : ''}
                 ${payments.length ? `<button type="button" data-order-receipt class="btn-secondary">${icon('printer', 'size-4')} Cetak struk</button>` : ''}
                 ${canPay ? `<button type="button" data-order-pay-now class="btn-primary">${icon('wallet', 'size-4')} Bayar ${rupiah(remaining)}</button>` : ''}
             `,
@@ -411,12 +416,41 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                 panel.querySelector('[data-order-receipt]')?.addEventListener('click', () => {
                     showReceiptModal(transaksi);
                 });
+                panel.querySelector('[data-order-cancel]')?.addEventListener('click', async () => {
+                    modal.close();
+
+                    const confirmed = await confirmModal({
+                        title: 'Batalkan pesanan?',
+                        message: `Pesanan ${invoiceNumber(transaksi.id_transaksi)} akan dibatalkan dan tidak dapat diproses lagi. Anda perlu membuat pesanan baru bila masih ingin memesan.`,
+                        confirmText: 'Ya, batalkan',
+                        cancelText: 'Tetap pesan',
+                        tone: 'danger',
+                    });
+                    if (!confirmed) return;
+
+                    try {
+                        await customerApi.cancel(transaksi.kode_pesanan);
+                        toast('Pesanan berhasil dibatalkan.', 'success', 'Pesanan dibatalkan');
+                    } catch (error) {
+                        const message = error instanceof ApiError
+                            ? (error.firstError || error.message)
+                            : 'Pesanan gagal dibatalkan.';
+                        toast(message, 'error');
+                    } finally {
+                        await loadHistory();
+                    }
+                });
             },
         });
     };
 
     const openCustomerPayment = (transaksi) => {
         const remaining = remainingAmount(transaksi);
+
+        if (transaksi.status === 'dibatalkan') {
+            toast('Pesanan ini sudah dibatalkan dan tidak dapat dibayar.', 'info');
+            return;
+        }
 
         if (remaining <= 0.001) {
             toast('Pesanan ini sudah lunas.', 'info');
@@ -433,6 +467,11 @@ export function renderCustomerPortal(root, { onExit } = {}) {
             </label>
         `).join('');
 
+        let stopScanner = null;
+        let scannerStarting = false;
+        let scannerClosed = false;
+        let scannedData = '';
+
         openModal({
             title: 'Bayar pesanan',
             subtitle: `${invoiceNumber(transaksi.id_transaksi)} · Sisa ${rupiah(remaining)}`,
@@ -446,6 +485,31 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                     <div>
                         <span class="field-label">Metode pembayaran</span>
                         <div class="grid grid-cols-2 gap-2">${methodCards}</div>
+                    </div>
+
+                    <div id="qris-scanner" class="hidden overflow-hidden rounded-2xl border border-coffee-200 bg-coffee-900">
+                        <div class="relative">
+                            <video id="qris-video" class="h-56 w-full bg-black object-cover" autoplay playsinline muted></video>
+                            <canvas id="qris-canvas" class="hidden"></canvas>
+                            <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <div class="size-40 rounded-2xl border-2 border-dashed border-clay-400 shadow-[0_0_0_9999px_rgba(17,24,39,0.55)]"></div>
+                            </div>
+                        </div>
+                        <p class="flex items-center gap-2 px-3 py-2.5 text-[11px] font-medium text-coffee-300">
+                            <span class="size-1.5 shrink-0 animate-pulse rounded-full bg-clay-400"></span>
+                            <span id="qris-scanner-status">Mengaktifkan kamera...</span>
+                        </p>
+                    </div>
+
+                    <div id="qris-scanned" class="hidden rounded-2xl border border-sage-200 bg-sage-50 p-4">
+                        <div class="flex items-start gap-3">
+                            <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-sage-100 text-sage-700">${icon('checkCircle', 'size-5')}</span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold text-coffee-800">QRIS terdeteksi</p>
+                                <p id="qris-scanned-value" class="mt-0.5 break-all text-xs text-coffee-500"></p>
+                            </div>
+                        </div>
+                        <button type="button" data-qris-rescan class="btn-secondary btn-sm mt-3 w-full">${icon('refresh', 'size-4')} Pindai ulang</button>
                     </div>
 
                     <div>
@@ -471,6 +535,95 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                 const amount = panel.querySelector('#customer-amount');
                 const errorBox = panel.querySelector('#customer-payment-error');
                 const submit = panel.querySelector('#customer-payment-submit');
+                const scannerBox = panel.querySelector('#qris-scanner');
+                const scannerStatus = panel.querySelector('#qris-scanner-status');
+                const scannedBox = panel.querySelector('#qris-scanned');
+                const scannedValue = panel.querySelector('#qris-scanned-value');
+                const video = panel.querySelector('#qris-video');
+                const canvas = panel.querySelector('#qris-canvas');
+                const radios = form.querySelectorAll('input[name="metode_pembayaran"]');
+
+                const setScannerStatus = (text) => {
+                    scannerStatus.textContent = text;
+                };
+
+                const stopCamera = () => {
+                    stopScanner?.();
+                    stopScanner = null;
+                    scannerStarting = false;
+                };
+
+                const hideScanner = () => {
+                    stopCamera();
+                    scannerBox.classList.add('hidden');
+                    scannedBox.classList.add('hidden');
+                };
+
+                const showScanned = () => {
+                    stopCamera();
+                    scannerBox.classList.add('hidden');
+                    scannedValue.textContent = scannedData;
+                    scannedBox.classList.remove('hidden');
+                };
+
+                const startCamera = async () => {
+                    if (scannerStarting || stopScanner || scannedData || scannerClosed) return;
+
+                    scannerStarting = true;
+                    scannerBox.classList.remove('hidden');
+                    scannedBox.classList.add('hidden');
+                    setScannerStatus('Mengaktifkan kamera...');
+
+                    try {
+                        const scanner = await startQrisScanner({
+                            video,
+                            canvas,
+                            onStatus: (text) => setScannerStatus(text),
+                            onDetect: (data) => {
+                                scannedData = data;
+                                showScanned();
+                                toast('QRIS berhasil dipindai.', 'success', 'Kode terbaca');
+                            },
+                        });
+
+                        if (scannerClosed || !scannerBox.isConnected) {
+                            scanner.stop();
+                            return;
+                        }
+
+                        stopScanner = scanner.stop;
+                        scannerStarting = false;
+                        setScannerStatus('Arahkan kamera ke QRIS yang tertera pada struk.');
+                    } catch (error) {
+                        scannerStarting = false;
+                        scannerBox.classList.add('hidden');
+                        errorBox.innerHTML = formError(describeScanError(error));
+                    }
+                };
+
+                const applyMethod = (method) => {
+                    if (method !== 'qris') {
+                        hideScanner();
+                        return;
+                    }
+
+                    if (scannedData) {
+                        showScanned();
+                        return;
+                    }
+
+                    startCamera();
+                };
+
+                radios.forEach((radio) => {
+                    radio.addEventListener('change', () => applyMethod(radio.value));
+                });
+
+                panel.querySelector('[data-qris-rescan]')?.addEventListener('click', () => {
+                    scannedData = '';
+                    errorBox.innerHTML = '';
+                    startCamera();
+                });
 
                 form.addEventListener('submit', async (event) => {
                     event.preventDefault();
@@ -486,6 +639,11 @@ export function renderCustomerPortal(root, { onExit } = {}) {
 
                     if (value > remaining + 0.001) {
                         errorBox.innerHTML = formError(`Jumlah melebihi sisa tagihan ${rupiah(remaining)}.`);
+                        return;
+                    }
+
+                    if (method === 'qris' && !scannedData) {
+                        errorBox.innerHTML = formError('Silakan pindai QRIS terlebih dahulu sebelum melanjutkan pembayaran.');
                         return;
                     }
 
@@ -509,6 +667,11 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                         setButtonLoading(submit, false);
                     }
                 });
+            },
+            onClose: () => {
+                scannerClosed = true;
+                stopScanner?.();
+                stopScanner = null;
             },
         });
     };

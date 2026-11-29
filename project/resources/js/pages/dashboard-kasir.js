@@ -2,7 +2,7 @@ import { api } from '../lib/api.js';
 import { customerName, invoiceNumber, remainingAmount } from '../lib/components.js';
 import { escapeHtml, formatDate, formatNumber, formatTime, greeting, rupiah, toInputDate, today } from '../lib/format.js';
 import { icon } from '../lib/icons.js';
-import { emptyState, errorState, statCard, statusBadge } from '../lib/ui.js';
+import { emptyState, errorState, startPolling, statCard, statusBadge } from '../lib/ui.js';
 import { openPaymentModal } from '../lib/payment.js';
 
 const lastSevenDays = () => Array.from({ length: 7 }, (_, index) => {
@@ -153,19 +153,23 @@ const recentMarkup = (transactions) => `
 `;
 
 export async function renderDashboardKasir({ user, page, signal, navigate }) {
-    const load = async () => {
-        page.innerHTML = `
-            <div class="space-y-6">
-                <div class="skeleton h-40 w-full rounded-3xl"></div>
-                <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    ${Array.from({ length: 4 }).map(() => '<div class="skeleton h-28 rounded-2xl"></div>').join('')}
+    let lastSnapshot = '';
+
+    const load = async ({ silent = false } = {}) => {
+        if (!silent) {
+            page.innerHTML = `
+                <div class="space-y-6">
+                    <div class="skeleton h-40 w-full rounded-3xl"></div>
+                    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        ${Array.from({ length: 4 }).map(() => '<div class="skeleton h-28 rounded-2xl"></div>').join('')}
+                    </div>
+                    <div class="grid gap-5 xl:grid-cols-3">
+                        <div class="skeleton h-80 rounded-2xl xl:col-span-2"></div>
+                        <div class="skeleton h-80 rounded-2xl"></div>
+                    </div>
                 </div>
-                <div class="grid gap-5 xl:grid-cols-3">
-                    <div class="skeleton h-80 rounded-2xl xl:col-span-2"></div>
-                    <div class="skeleton h-80 rounded-2xl"></div>
-                </div>
-            </div>
-        `;
+            `;
+        }
 
         let transactions = [];
         let menuTotal = 0;
@@ -179,9 +183,9 @@ export async function renderDashboardKasir({ user, page, signal, navigate }) {
             transactions = trxResponse.data || [];
             menuTotal = Number(menuResponse.meta?.total || 0);
         } catch (error) {
-            if (signal.aborted) return;
+            if (signal.aborted || silent) return;
             page.innerHTML = `<div class="card">${errorState(error.message)}</div>`;
-            page.querySelector('[data-retry]')?.addEventListener('click', load);
+            page.querySelector('[data-retry]')?.addEventListener('click', () => load());
             return;
         }
 
@@ -207,6 +211,10 @@ export async function renderDashboardKasir({ user, page, signal, navigate }) {
         const recent = [...transactions]
             .sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal))
             .slice(0, 6);
+
+        const snapshot = JSON.stringify([transactions, menuTotal]);
+        if (silent && snapshot === lastSnapshot) return;
+        lastSnapshot = snapshot;
 
         page.innerHTML = `
             <section class="relative mb-6 overflow-hidden rounded-3xl bg-coffee-950 p-6 text-cream-50 shadow-lift sm:p-8">
@@ -308,4 +316,7 @@ export async function renderDashboardKasir({ user, page, signal, navigate }) {
     };
 
     await load();
+    if (signal.aborted) return;
+
+    startPolling(() => load({ silent: true }), { interval: 8000, signal });
 }

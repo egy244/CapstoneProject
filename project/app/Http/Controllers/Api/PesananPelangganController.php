@@ -81,6 +81,47 @@ class PesananPelangganController extends ApiController
         return new TransaksiPublikResource($transaksi);
     }
 
+    public function cancel(string $kode): JsonResponse
+    {
+        $transaksi = DB::transaction(function () use ($kode) {
+            $locked = Transaksi::query()
+                ->where('kode_pesanan', $kode)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === Transaksi::STATUS_DIBATALKAN) {
+                abort(409, 'Pesanan ini sudah dibatalkan.');
+            }
+
+            $paid = (float) $locked->pembayaran()
+                ->whereIn('status_pembayaran', [Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
+                ->sum('jumlah_bayar');
+
+            if ($paid > 0) {
+                abort(409, 'Pesanan yang sudah memiliki pembayaran tidak dapat dibatalkan.');
+            }
+
+            $locked->pembayaran()
+                ->where('status_pembayaran', Pembayaran::STATUS_PENDING)
+                ->update(['status_pembayaran' => Pembayaran::STATUS_GAGAL]);
+
+            $locked->update(['status' => Transaksi::STATUS_DIBATALKAN]);
+
+            return $locked;
+        });
+
+        $transaksi->load(['details.menu', 'pembayaran']);
+
+        AuditLogger::log('pesanan_pelanggan.cancelled', 'transaksi', $transaksi->id_transaksi, [
+            'kode_pesanan' => $transaksi->kode_pesanan,
+            'total' => $transaksi->total,
+        ]);
+
+        return (new TransaksiPublikResource($transaksi))
+            ->additional(['message' => 'Pesanan berhasil dibatalkan.'])
+            ->response();
+    }
+
     public function bayar(StorePembayaranRequest $request, string $kode): JsonResponse
     {
         $data = $request->validated();
