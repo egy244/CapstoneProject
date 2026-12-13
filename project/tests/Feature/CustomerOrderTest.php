@@ -261,9 +261,25 @@ class CustomerOrderTest extends TestCase
             'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 1]],
         ])->assertStatus(422)->assertJsonValidationErrors('no_hp');
 
+        $withoutPhone = $this->postJson('/api/v1/pelanggan/pesanan', [
+            'nama_pelanggan' => 'Tamu Tanpa HP',
+            'items' => [['id_menu' => $menu->id_menu, 'jumlah' => 1]],
+        ])->assertCreated()
+            ->assertJsonPath('data.pelanggan.nama_pelanggan', 'Tamu Tanpa HP')
+            ->assertJsonPath('data.pelanggan.no_hp', null);
+
+        $this->assertNotNull($withoutPhone->json('data.kode_pesanan'));
+
+        $kasir = $this->kasirAccount('Kasir Pelanggan');
+        Sanctum::actingAs($kasir);
+        $this->postJson('/api/v1/pelanggan', [
+            'nama_pelanggan' => 'Pelanggan Tanpa HP',
+        ])->assertCreated()
+            ->assertJsonPath('data.nama_pelanggan', 'Pelanggan Tanpa HP')
+            ->assertJsonPath('data.no_hp', null);
+
         $this->postJson('/api/v1/pelanggan/pesanan', [
             'nama_pelanggan' => 'Tanpa Item',
-            'no_hp' => '081211112222',
             'items' => [],
         ])->assertStatus(422)->assertJsonValidationErrors('items');
 

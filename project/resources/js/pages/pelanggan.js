@@ -14,10 +14,12 @@ const customerCard = (customer) => `
             </span>
             <div class="min-w-0 flex-1">
                 <h3 class="truncate text-sm font-semibold text-coffee-900">${escapeHtml(customer.nama_pelanggan)}</h3>
-                <a href="tel:${escapeHtml(customer.no_hp)}" class="mt-0.5 inline-flex items-center gap-1.5 text-xs text-coffee-500 hover:text-clay-600">
-                    ${icon('phone', 'size-3')}
-                    ${escapeHtml(customer.no_hp)}
-                </a>
+                ${customer.no_hp ? `
+                    <a href="tel:${escapeHtml(customer.no_hp)}" class="mt-0.5 inline-flex items-center gap-1.5 text-xs text-coffee-500 hover:text-clay-600">
+                        ${icon('phone', 'size-3')}
+                        ${escapeHtml(customer.no_hp)}
+                    </a>
+                ` : '<p class="mt-0.5 text-xs text-coffee-400">Tanpa nomor HP</p>'}
             </div>
             <div class="flex shrink-0 items-center gap-0.5">
                 <button type="button" data-edit="${customer.id_pelanggan}" class="icon-btn size-8" title="Ubah pelanggan" aria-label="Ubah ${escapeHtml(customer.nama_pelanggan)}">${icon('edit', 'size-3.5')}</button>
@@ -70,9 +72,9 @@ export async function renderPelanggan({ page, signal }) {
                         <input id="nama_pelanggan" name="nama_pelanggan" type="text" maxlength="100" required value="${editing ? escapeHtml(customer.nama_pelanggan) : ''}" class="input" placeholder="Nama lengkap pelanggan">
                     </div>
                     <div>
-                        <label for="no_hp" class="field-label">Nomor HP</label>
-                        <input id="no_hp" name="no_hp" type="tel" maxlength="15" required value="${editing ? escapeHtml(customer.no_hp) : ''}" class="input" placeholder="08xxxxxxxxxx">
-                        <p class="mt-1.5 text-[11px] text-coffee-400">Format: 08xxxxxxxxxx, 628xxxxxxxxxx, atau +628xxxxxxxxxx.</p>
+                        <label for="no_hp" class="field-label">Nomor HP <span class="font-normal text-coffee-300">(opsional)</span></label>
+                        <input id="no_hp" name="no_hp" type="tel" maxlength="15" value="${editing && customer.no_hp ? escapeHtml(customer.no_hp) : ''}" class="input" placeholder="08xxxxxxxxxx">
+                        <p class="mt-1.5 text-[11px] text-coffee-400">Opsional. Jika diisi, gunakan format: 08xxxxxxxxxx, 628xxxxxxxxxx, atau +628xxxxxxxxxx.</p>
                     </div>
                     <div id="customer-form-error"></div>
                 </form>
@@ -99,7 +101,7 @@ export async function renderPelanggan({ page, signal }) {
                         return;
                     }
 
-                    if (!PHONE_PATTERN.test(phone)) {
+                    if (phone && !PHONE_PATTERN.test(phone)) {
                         errorBox.innerHTML = formError('Nomor HP tidak valid. Gunakan format Indonesia yang benar.');
                         return;
                     }
@@ -107,7 +109,7 @@ export async function renderPelanggan({ page, signal }) {
                     setButtonLoading(submit, true, 'Menyimpan...');
 
                     try {
-                        const payload = { nama_pelanggan: nama, no_hp: phone };
+                        const payload = { nama_pelanggan: nama, no_hp: phone || null };
 
                         if (editing) {
                             await api.put(`pelanggan/${customer.id_pelanggan}`, payload);

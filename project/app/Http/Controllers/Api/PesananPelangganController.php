@@ -23,22 +23,31 @@ class PesananPelangganController extends ApiController
     {
         $validated = $request->validate([
             'nama_pelanggan' => ['required', 'string', 'max:100'],
-            'no_hp' => ['required', 'string', 'max:15', 'regex:/^(\+62|62|0)8[1-9][0-9]{6,11}$/'],
+            'no_hp' => ['nullable', 'string', 'max:15', 'regex:/^(\+62|62|0)8[1-9][0-9]{6,11}$/'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.id_menu' => ['required', 'integer', 'distinct', 'exists:menu,id_menu'],
             'items.*.jumlah' => ['required', 'integer', 'min:1', 'max:999'],
         ]);
 
         $validated['nama_pelanggan'] = trim($validated['nama_pelanggan']);
+        $phone = isset($validated['no_hp']) ? trim((string) $validated['no_hp']) : '';
+        $phone = $phone !== '' ? $phone : null;
 
-        $transaksi = DB::transaction(function () use ($validated) {
-            $pelanggan = Pelanggan::query()->firstOrCreate(
-                ['no_hp' => $validated['no_hp']],
-                ['nama_pelanggan' => $validated['nama_pelanggan']],
-            );
+        $transaksi = DB::transaction(function () use ($validated, $phone) {
+            if ($phone !== null) {
+                $pelanggan = Pelanggan::query()->firstOrCreate(
+                    ['no_hp' => $phone],
+                    ['nama_pelanggan' => $validated['nama_pelanggan']],
+                );
 
-            if ($pelanggan->nama_pelanggan !== $validated['nama_pelanggan']) {
-                $pelanggan->update(['nama_pelanggan' => $validated['nama_pelanggan']]);
+                if ($pelanggan->nama_pelanggan !== $validated['nama_pelanggan']) {
+                    $pelanggan->update(['nama_pelanggan' => $validated['nama_pelanggan']]);
+                }
+            } else {
+                $pelanggan = Pelanggan::create([
+                    'nama_pelanggan' => $validated['nama_pelanggan'],
+                    'no_hp' => null,
+                ]);
             }
 
             [$details, $total] = TransaksiDetailBuilder::build($validated['items']);

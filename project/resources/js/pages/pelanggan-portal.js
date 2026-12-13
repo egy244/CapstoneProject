@@ -10,7 +10,6 @@ import { confirmModal, emptyState, methodLabel, openModal, setButtonLoading, sta
 
 const HISTORY_KEY = 'titiktemu.pesanan';
 const MAX_HISTORY = 8;
-const PHONE_PATTERN = /^(\+62|62|0)8[1-9][0-9]{6,11}$/;
 
 const readHistory = () => {
     try {
@@ -258,10 +257,6 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                         <label for="customer-name" class="field-label">Nama</label>
                         <input id="customer-name" type="text" maxlength="100" class="input h-10" placeholder="Nama Anda">
                     </div>
-                    <div>
-                        <label for="customer-phone" class="field-label">Nomor HP</label>
-                        <input id="customer-phone" type="tel" maxlength="15" class="input h-10" placeholder="08xxxxxxxxxx">
-                    </div>
                 </div>
                 <div class="my-4 flex items-center justify-between border-t border-dashed border-coffee-200 pt-3">
                     <span class="text-xs text-coffee-500">Total</span>
@@ -366,7 +361,7 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                         <div>
                             <p class="text-[10px] font-semibold tracking-[0.14em] text-coffee-400 uppercase">Pelanggan</p>
                             <p class="mt-0.5 text-sm font-semibold text-coffee-900">${escapeHtml(transaksi.pelanggan?.nama_pelanggan || 'Pelanggan umum')}</p>
-                            <p class="mt-0.5 text-xs text-coffee-400">${escapeHtml(transaksi.pelanggan?.no_hp || 'Tanpa nomor HP')}</p>
+                            ${transaksi.pelanggan?.no_hp ? `<p class="mt-0.5 text-xs text-coffee-400">${escapeHtml(transaksi.pelanggan.no_hp)}</p>` : ''}
                         </div>
                         <div class="text-left sm:text-right">
                             <p class="text-[10px] font-semibold tracking-[0.14em] text-coffee-400 uppercase">Status</p>
@@ -740,19 +735,12 @@ export function renderCustomerPortal(root, { onExit } = {}) {
 
         const errorBox = root.querySelector('#customer-order-error');
         const name = root.querySelector('#customer-name')?.value.trim() || '';
-        const phone = root.querySelector('#customer-phone')?.value.trim() || '';
 
         if (errorBox) errorBox.innerHTML = '';
 
         if (!name) {
             if (errorBox) errorBox.innerHTML = formError('Nama wajib diisi.');
             root.querySelector('#customer-name')?.focus();
-            return;
-        }
-
-        if (!PHONE_PATTERN.test(phone)) {
-            if (errorBox) errorBox.innerHTML = formError('Nomor HP tidak valid. Gunakan format 08xxxxxxxxxx.');
-            root.querySelector('#customer-phone')?.focus();
             return;
         }
 
@@ -765,7 +753,6 @@ export function renderCustomerPortal(root, { onExit } = {}) {
         try {
             const transaksi = await customerApi.createOrder({
                 nama_pelanggan: name,
-                no_hp: phone,
                 items: cartItems().map(({ menu, qty }) => ({ id_menu: menu.id_menu, jumlah: qty })),
             });
 

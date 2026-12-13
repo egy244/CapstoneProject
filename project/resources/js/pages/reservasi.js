@@ -140,7 +140,7 @@ export async function renderReservasi({ user, page, signal, navigate }) {
                             <option value="">Pilih pelanggan</option>
                             ${state.customers.map((customer) => `
                                 <option value="${customer.id_pelanggan}" ${String(customer.id_pelanggan) === String(selectedCustomer) ? 'selected' : ''}>
-                                    ${escapeHtml(customer.nama_pelanggan)} · ${escapeHtml(customer.no_hp)}
+                                    ${escapeHtml(customer.nama_pelanggan)}${customer.no_hp ? ` · ${escapeHtml(customer.no_hp)}` : ''}
                                 </option>
                             `).join('')}
                         </select>

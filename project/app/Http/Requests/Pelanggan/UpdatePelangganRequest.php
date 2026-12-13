@@ -15,7 +15,7 @@ class UpdatePelangganRequest extends FormRequest
     {
         return [
             'nama_pelanggan' => ['sometimes', 'required', 'string', 'max:100'],
-            'no_hp' => ['sometimes', 'required', 'string', 'max:15', 'regex:/^(\+62|62|0)8[1-9][0-9]{6,11}$/'],
+            'no_hp' => ['sometimes', 'nullable', 'string', 'max:15', 'regex:/^(\+62|62|0)8[1-9][0-9]{6,11}$/'],
         ];
     }
 }

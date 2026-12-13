@@ -15,7 +15,7 @@ class StorePelangganRequest extends FormRequest
     {
         return [
             'nama_pelanggan' => ['required', 'string', 'max:100'],
-            'no_hp' => ['required', 'string', 'max:15', 'regex:/^(\+62|62|0)8[1-9][0-9]{6,11}$/'],
+            'no_hp' => ['nullable', 'string', 'max:15', 'regex:/^(\+62|62|0)8[1-9][0-9]{6,11}$/'],
         ];
     }
 }

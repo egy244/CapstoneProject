@@ -307,11 +307,6 @@ export async function renderPos({ user, page, query, signal, navigate }) {
                         <label for="nama_pelanggan" class="field-label">Nama pelanggan</label>
                         <input id="nama_pelanggan" name="nama_pelanggan" type="text" maxlength="100" required class="input" placeholder="Contoh: Sari Wulandari">
                     </div>
-                    <div>
-                        <label for="no_hp" class="field-label">Nomor HP</label>
-                        <input id="no_hp" name="no_hp" type="tel" maxlength="15" required class="input" placeholder="08xxxxxxxxxx">
-                        <p class="mt-1.5 text-[11px] text-coffee-400">Gunakan format Indonesia, mis. 081234567890.</p>
-                    </div>
                     <div id="customer-error"></div>
                 </form>
             `,
@@ -329,8 +324,8 @@ export async function renderPos({ user, page, query, signal, navigate }) {
                     errorBox.innerHTML = '';
                     const values = formValues(form);
 
-                    if (!values.nama_pelanggan.trim() || !values.no_hp.trim()) {
-                        errorBox.innerHTML = formError('Nama dan nomor HP wajib diisi.');
+                    if (!values.nama_pelanggan.trim()) {
+                        errorBox.innerHTML = formError('Nama pelanggan wajib diisi.');
                         return;
                     }
 
@@ -339,7 +334,6 @@ export async function renderPos({ user, page, query, signal, navigate }) {
                     try {
                         const response = await api.post('pelanggan', {
                             nama_pelanggan: values.nama_pelanggan.trim(),
-                            no_hp: values.no_hp.trim(),
                         });
                         const customer = response.data;
                         state.customers.push(customer);
