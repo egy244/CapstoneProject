@@ -101,6 +101,12 @@ class PembayaranController extends ApiController
 
             $isFull = abs($amount - $remaining) <= 0.001;
 
+            // Close prior unconfirmed manual payment requests (or all pending when settled in full).
+            $locked->pembayaran()
+                ->where('status_pembayaran', Pembayaran::STATUS_PENDING)
+                ->when(! $isFull, fn ($query) => $query->whereIn('metode_pembayaran', Pembayaran::MANUAL_METHODS))
+                ->update(['status_pembayaran' => Pembayaran::STATUS_GAGAL]);
+
             $pembayaran = $locked->pembayaran()->create([
                 'metode_pembayaran' => $data['metode_pembayaran'],
                 'jumlah_bayar' => $amount,

@@ -119,9 +119,10 @@ class CustomerOrderTest extends TestCase
             ->assertJsonMissingPath('data.pelanggan');
     }
 
-    public function test_guest_cannot_pay_with_cash_on_public_endpoint(): void
+    public function test_guest_can_request_cash_payment_and_kasir_confirms_it(): void
     {
         $menu = $this->menu('Kopi', 15000);
+        $kasir = $this->kasirAccount();
 
         $order = $this->postJson('/api/v1/pelanggan/pesanan', [
             'nama_pelanggan' => 'Budi',
@@ -130,16 +131,56 @@ class CustomerOrderTest extends TestCase
         ])->assertCreated();
 
         $kode = $order->json('data.kode_pesanan');
+        $idTransaksi = $order->json('data.id_transaksi');
 
-        $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+        $cashRequest = $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
             'metode_pembayaran' => 'tunai',
             'jumlah_bayar' => 15000,
-        ])->assertForbidden();
+        ])->assertCreated()
+            ->assertJsonPath('data.pembayaran.metode_pembayaran', 'tunai')
+            ->assertJsonPath('data.pembayaran.status_pembayaran', 'pending')
+            ->assertJsonPath('data.transaksi.status', Transaksi::STATUS_PENDING);
 
+        $pendingId = $cashRequest->json('data.pembayaran.id_pembayaran');
+
+        // Cash cannot be confirmed via online payment webhook.
+        $this->postJson('/api/v1/pembayaran/webhook', [
+            'id_pembayaran' => $pendingId,
+            'status' => 'lunas',
+        ])->assertStatus(409);
+
+        // Guest can still switch to QRIS before kasir confirms cash.
+        $qrisSwitch = $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
+            'metode_pembayaran' => 'qris',
+            'jumlah_bayar' => 15000,
+        ])->assertCreated()
+            ->assertJsonPath('data.pembayaran.metode_pembayaran', 'qris')
+            ->assertJsonPath('data.pembayaran.status_pembayaran', 'pending');
+
+        $this->assertDatabaseHas('pembayaran', [
+            'id_pembayaran' => $pendingId,
+            'status_pembayaran' => 'gagal',
+        ]);
+
+        // Transfer remains restricted to cashier confirmation.
         $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
             'metode_pembayaran' => 'transfer',
             'jumlah_bayar' => 15000,
         ])->assertForbidden();
+
+        // Kasir confirms cash payment and supersedes pending attempts.
+        Sanctum::actingAs($kasir);
+        $this->postJson("/api/v1/transaksi/{$idTransaksi}/pembayaran", [
+            'metode_pembayaran' => 'tunai',
+            'jumlah_bayar' => 15000,
+        ])->assertCreated()
+            ->assertJsonPath('data.status_pembayaran', 'lunas')
+            ->assertJsonPath('data.transaksi.status', Transaksi::STATUS_DIBAYAR);
+
+        $this->assertDatabaseHas('pembayaran', [
+            'id_pembayaran' => $qrisSwitch->json('data.pembayaran.id_pembayaran'),
+            'status_pembayaran' => 'gagal',
+        ]);
     }
 
     public function test_guest_online_payment_requires_webhook_verification(): void
@@ -193,7 +234,7 @@ class CustomerOrderTest extends TestCase
         $kode = $first->json('data.kode_pesanan');
 
         $this->postJson("/api/v1/pelanggan/pesanan/{$kode}/pembayaran", [
-            'metode_pembayaran' => 'tunai',
+            'metode_pembayaran' => 'transfer',
             'jumlah_bayar' => 20000,
         ])->assertForbidden();
 

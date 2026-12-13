@@ -127,9 +127,9 @@ class PesananPelangganController extends ApiController
         $data = $request->validated();
         $metode = $data['metode_pembayaran'];
 
-        if (Pembayaran::isManual($metode)) {
+        if ($metode !== 'tunai' && Pembayaran::isManual($metode)) {
             return response()->json([
-                'message' => 'Pembayaran tunai/transfer harus dikonfirmasi oleh kasir di kasir.',
+                'message' => 'Pembayaran transfer harus dikonfirmasi oleh kasir di kasir.',
             ], 403);
         }
 
@@ -144,7 +144,7 @@ class PesananPelangganController extends ApiController
             }
 
             $paid = (float) $locked->pembayaran()
-                ->whereIn('status_pembayaran', [Pembayaran::STATUS_PENDING, Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
+                ->whereIn('status_pembayaran', [Pembayaran::STATUS_SEBAGIAN, Pembayaran::STATUS_LUNAS])
                 ->sum('jumlah_bayar');
 
             $remaining = round((float) $locked->total - $paid, 2);
@@ -162,6 +162,11 @@ class PesananPelangganController extends ApiController
                     ],
                 ]);
             }
+
+            // Replace any previous unconfirmed pending attempt so guest can switch payment methods.
+            $locked->pembayaran()
+                ->where('status_pembayaran', Pembayaran::STATUS_PENDING)
+                ->update(['status_pembayaran' => Pembayaran::STATUS_GAGAL]);
 
             $pembayaran = $locked->pembayaran()->create([
                 'metode_pembayaran' => $data['metode_pembayaran'],
@@ -183,8 +188,12 @@ class PesananPelangganController extends ApiController
             'jumlah' => $pembayaran->jumlah_bayar,
         ]);
 
+        $message = $metode === 'tunai'
+            ? 'Silakan lakukan pembayaran tunai di kasir dengan menunjukkan nomor invoice pesanan Anda.'
+            : 'Pembayaran sedang menunggu verifikasi dari penyedia pembayaran.';
+
         return response()->json([
-            'message' => 'Pembayaran sedang menunggu verifikasi dari penyedia pembayaran.',
+            'message' => $message,
             'data' => [
                 'pembayaran' => new PembayaranResource($pembayaran),
                 'transaksi' => new TransaksiResource($transaksi),

@@ -3,7 +3,7 @@ import { menuLook } from '../lib/catalog.js';
 import { formError, invoiceNumber, paidAmount, remainingAmount } from '../lib/components.js';
 import { escapeHtml, formatDateTime, rupiah } from '../lib/format.js';
 import { icon } from '../lib/icons.js';
-import { PAYMENT_METHODS } from '../lib/payment.js';
+import { CUSTOMER_PAYMENT_METHODS } from '../lib/payment.js';
 import { describeScanError, startQrisScanner } from '../lib/qris-scanner.js';
 import { showReceiptModal } from '../lib/receipt.js';
 import { confirmModal, emptyState, methodLabel, openModal, setButtonLoading, statusBadge, toast } from '../lib/ui.js';
@@ -304,7 +304,9 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                                     ${trx.status === 'dibatalkan'
                                         ? '<p class="text-[10px] font-medium text-rose-500">Pesanan dibatalkan</p>'
                                         : remaining > 0.001 && trx.status === 'pending'
-                                            ? `<p class="text-[10px] font-medium text-amber-600">Sisa ${rupiah(remaining)}</p>`
+                                            ? ((trx.pembayaran || []).some((p) => p.metode_pembayaran === 'tunai' && p.status_pembayaran === 'pending')
+                                                ? `<p class="text-[10px] font-medium text-amber-600">Menunggu tunai di kasir · ${rupiah(remaining)}</p>`
+                                                : `<p class="text-[10px] font-medium text-amber-600">Sisa ${rupiah(remaining)}</p>`)
                                             : '<p class="text-[10px] text-coffee-300">Pembayaran selesai</p>'}
                                 </div>
                                 <div class="flex items-center gap-1">
@@ -329,6 +331,9 @@ export function renderCustomerPortal(root, { onExit } = {}) {
         const payments = (transaksi.pembayaran || []).filter((payment) => (
             ['sebagian', 'lunas'].includes(payment.status_pembayaran)
         ));
+        const pendingCash = transaksi.status === 'pending' && (transaksi.pembayaran || []).some((payment) => (
+            payment.metode_pembayaran === 'tunai' && payment.status_pembayaran === 'pending'
+        ));
         const canPay = transaksi.status === 'pending' && remaining > 0.001;
         const canCancel = transaksi.status === 'pending';
 
@@ -344,6 +349,15 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                             <div>
                                 <p class="text-sm font-semibold">Pesanan tercatat oleh sistem.</p>
                                 <p class="mt-0.5 text-xs leading-relaxed">Silakan lanjutkan pembayaran agar pesanan segera diproses.</p>
+                            </div>
+                        </div>
+                    ` : ''}
+                    ${pendingCash ? `
+                        <div class="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+                            <span class="mt-0.5 shrink-0">${icon('banknote', 'size-5')}</span>
+                            <div>
+                                <p class="text-sm font-semibold">Menunggu pembayaran tunai di kasir</p>
+                                <p class="mt-0.5 text-xs leading-relaxed">Tunjukkan nomor invoice <span class="font-semibold">${invoiceNumber(transaksi.id_transaksi)}</span> kepada kasir untuk membayar sebesar <span class="font-semibold">${rupiah(remaining)}</span>.</p>
                             </div>
                         </div>
                     ` : ''}
@@ -457,7 +471,7 @@ export function renderCustomerPortal(root, { onExit } = {}) {
             return;
         }
 
-        const methodCards = PAYMENT_METHODS.map((method, index) => `
+        const methodCards = CUSTOMER_PAYMENT_METHODS.map((method, index) => `
             <label class="cursor-pointer">
                 <input type="radio" name="metode_pembayaran" value="${method.value}" class="peer sr-only" ${index === 0 ? 'checked' : ''}>
                 <span class="flex flex-col items-center gap-1.5 rounded-xl border border-coffee-200 bg-white px-2 py-3 text-[11px] font-semibold text-coffee-500 transition hover:border-clay-300 peer-checked:border-clay-500 peer-checked:bg-clay-50 peer-checked:text-clay-700">
@@ -485,6 +499,14 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                     <div>
                         <span class="field-label">Metode pembayaran</span>
                         <div class="grid grid-cols-2 gap-2">${methodCards}</div>
+                    </div>
+
+                    <div id="customer-cash-info" class="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+                        <span class="mt-0.5 shrink-0">${icon('banknote', 'size-5')}</span>
+                        <div class="text-xs leading-relaxed">
+                            <p class="font-semibold">Pembayaran tunai dilakukan di kasir</p>
+                            <p class="mt-0.5">Konfirmasi pilihan ini lalu tunjukkan nomor invoice <span class="font-semibold">${invoiceNumber(transaksi.id_transaksi)}</span> ke kasir untuk menyelesaikan pembayaran.</p>
+                        </div>
                     </div>
 
                     <div id="qris-scanner" class="hidden overflow-hidden rounded-2xl border border-coffee-200 bg-coffee-900">
@@ -539,6 +561,7 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                 const scannerStatus = panel.querySelector('#qris-scanner-status');
                 const scannedBox = panel.querySelector('#qris-scanned');
                 const scannedValue = panel.querySelector('#qris-scanned-value');
+                const cashInfoBox = panel.querySelector('#customer-cash-info');
                 const video = panel.querySelector('#qris-video');
                 const canvas = panel.querySelector('#qris-canvas');
                 const radios = form.querySelectorAll('input[name="metode_pembayaran"]');
@@ -602,6 +625,8 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                 };
 
                 const applyMethod = (method) => {
+                    cashInfoBox?.classList.toggle('hidden', method !== 'tunai');
+
                     if (method !== 'qris') {
                         hideScanner();
                         return;
@@ -656,8 +681,15 @@ export function renderCustomerPortal(root, { onExit } = {}) {
                         });
 
                         const updated = result.transaksi;
-                        toast('Pembayaran berhasil dicatat.', 'success', 'Terima kasih');
                         await loadHistory();
+
+                        if (method === 'tunai') {
+                            toast('Silakan bayar tunai di kasir dengan menunjukkan nomor invoice Anda.', 'success', 'Menunggu di kasir');
+                            showOrderModal(updated);
+                            return;
+                        }
+
+                        toast('Pembayaran berhasil dicatat.', 'success', 'Terima kasih');
                         showReceiptModal(updated, { autoPrint: true });
                     } catch (error) {
                         const message = error instanceof ApiError
